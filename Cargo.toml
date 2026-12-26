@@ -12,6 +12,7 @@ members = [
     "crates/obscura-cli",
     "crates/obscura-webgl",
     "crates/obscura",
+    "crates/obscura-android",
 ]
 exclude = ["vendor/taffy", "vendor/cosmic-text", "vendor/wreq-util"]
 
