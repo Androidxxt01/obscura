@@ -53,7 +53,15 @@ jobs:
       - name: Fetch Cargo dependencies
         run: cargo fetch --locked --target aarch64-linux-android
 
+      - name: Restore prebuilt V8 cache (arm64-v8a)
+        id: v8-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .v8-prebuilt
+          key: v8-prebuilt-aarch64-linux-android-150.4.0-ndk29-v1
+
       - name: Prepare v8 crate for Android source build
+        if: steps.v8-cache.outputs.cache-hit != 'true'
         run: |
           V8_DIR=$(echo "${CARGO_HOME:-$HOME/.cargo}"/registry/src/index.crates.io-*/v8-150.4.0)
           NDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/29.0.14206865"
@@ -85,10 +93,36 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/29.0.14206865
           EXTRA_GN_ARGS: "use_glib=false v8_enable_temporal_support=false"
-          V8_FROM_SOURCE: "1"
+          V8_FROM_SOURCE: ${{ steps.v8-cache.outputs.cache-hit == 'true' && '0' || '1' }}
+          RUSTY_V8_ARCHIVE: ${{ steps.v8-cache.outputs.cache-hit == 'true' && format('{0}/.v8-prebuilt/librusty_v8.a.gz', github.workspace) || '' }}
+          RUSTY_V8_SRC_BINDING_PATH: ${{ steps.v8-cache.outputs.cache-hit == 'true' && format('{0}/.v8-prebuilt/src_binding.rs', github.workspace) || '' }}
         run: |
+          if [ "${V8_FROM_SOURCE}" = "0" ]; then
+            echo "Using cached prebuilt V8 from .v8-prebuilt"
+          else
+            unset RUSTY_V8_ARCHIVE
+            unset RUSTY_V8_SRC_BINDING_PATH
+          fi
           chmod +x scripts/build-android.sh
           ./scripts/build-android.sh
+
+      - name: Package prebuilt V8 (arm64-v8a)
+        if: steps.v8-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .v8-prebuilt
+          LIB_PATH=$(find target/aarch64-linux-android/release -name "librusty_v8.a" | head -n 1)
+          BINDING_PATH=$(find target/aarch64-linux-android/release -name "src_binding.rs" | head -n 1)
+          test -n "$LIB_PATH" && test -f "$LIB_PATH"
+          test -n "$BINDING_PATH" && test -f "$BINDING_PATH"
+          gzip -c "$LIB_PATH" > .v8-prebuilt/librusty_v8.a.gz
+          cp "$BINDING_PATH" .v8-prebuilt/src_binding.rs
+
+      - name: Save prebuilt V8 cache (arm64-v8a)
+        if: steps.v8-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .v8-prebuilt
+          key: v8-prebuilt-aarch64-linux-android-150.4.0-ndk29-v1
 
       - name: Setup Gradle 8.8
         uses: gradle/actions/setup-gradle@v4
