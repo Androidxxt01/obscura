@@ -58,6 +58,10 @@ jobs:
           V8_DIR=$(echo "${CARGO_HOME:-$HOME/.cargo}"/registry/src/index.crates.io-*/v8-150.4.0)
           NDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/29.0.14206865"
 
+          mkdir -p "$V8_DIR/third_party/android_toolchain"
+          if [ ! -e "$V8_DIR/third_party/android_toolchain/ndk" ]; then
+            ln -s "$NDK_DIR" "$V8_DIR/third_party/android_toolchain/ndk"
+          fi
           if [ ! -e "$V8_DIR/third_party/android_ndk" ]; then
             ln -s "$NDK_DIR" "$V8_DIR/third_party/android_ndk"
           fi
