@@ -1,0 +1,100 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android, main]
+  pull_request:
+    branches: [android, main]
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build curl python3 libglib2.0-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 29 & platforms
+        run: |
+          yes | sdkmanager "ndk;29.0.14206865" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Cache Cargo & Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            target
+          key: ${{ runner.os }}-android-${{ hashFiles('Cargo.lock', 'android/**/*.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-android-
+
+      - name: Fetch Cargo dependencies
+        run: cargo fetch --locked --target aarch64-linux-android
+
+      - name: Prepare v8 crate for Android source build
+        run: |
+          V8_DIR=$(echo "${CARGO_HOME:-$HOME/.cargo}"/registry/src/index.crates.io-*/v8-150.4.0)
+          NDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/29.0.14206865"
+
+          if [ ! -e "$V8_DIR/third_party/android_ndk" ]; then
+            ln -s "$NDK_DIR" "$V8_DIR/third_party/android_ndk"
+          fi
+
+          sed -i 's/\${android_ndk_version}/r29/' "$V8_DIR/build/config/android/BUILD.gn"
+          sed -i 's|data_deps = \[ "//build/android:test_runner_py" \]|data_deps = []|' "$V8_DIR/v8/tools/BUILD.gn"
+
+          if [ ! -f "$V8_DIR/third_party/icu/common/icudtl.dat" ]; then
+            mkdir -p "$V8_DIR/third_party/icu/common"
+            curl -fsSL "https://chromium.googlesource.com/chromium/deps/icu/+/ee5f27adc28bd3f15b2c293f726d14d2e336cbd5/common/icudtl.dat?format=TEXT" | base64 -d > "$V8_DIR/third_party/icu/common/icudtl.dat"
+          fi
+
+          python3 "$V8_DIR/build/linux/sysroot_scripts/install-sysroot.py" --arch=amd64
+
+      - name: Build Rust JNI library (arm64-v8a)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/29.0.14206865
+          EXTRA_GN_ARGS: "use_glib=false v8_enable_temporal_support=false"
+          V8_FROM_SOURCE: "1"
+        run: |
+          chmod +x scripts/build-android.sh
+          ./scripts/build-android.sh
+
+      - name: Setup Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.8"
+
+      - name: Build Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: obscura-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
