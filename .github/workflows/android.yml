@@ -70,6 +70,11 @@ jobs:
             curl -fsSL "https://chromium.googlesource.com/chromium/deps/icu/+/ee5f27adc28bd3f15b2c293f726d14d2e336cbd5/common/icudtl.dat?format=TEXT" | base64 -d > "$V8_DIR/third_party/icu/common/icudtl.dat"
           fi
 
+          if [ ! -f "$V8_DIR/third_party/icu/android/icudtl.dat" ]; then
+            mkdir -p "$V8_DIR/third_party/icu/android"
+            curl -fsSL "https://chromium.googlesource.com/chromium/deps/icu/+/ee5f27adc28bd3f15b2c293f726d14d2e336cbd5/android/icudtl.dat?format=TEXT" | base64 -d > "$V8_DIR/third_party/icu/android/icudtl.dat"
+          fi
+
           python3 "$V8_DIR/build/linux/sysroot_scripts/install-sysroot.py" --arch=amd64
 
       - name: Build Rust JNI library (arm64-v8a)
