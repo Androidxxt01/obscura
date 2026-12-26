@@ -102,6 +102,11 @@ jobs:
           else
             unset RUSTY_V8_ARCHIVE
             unset RUSTY_V8_SRC_BINDING_PATH
+            export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+            NDK_LIBCLANG=$(find "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64" -name "libclang.so*" | head -n 1 || true)
+            if [ -n "$NDK_LIBCLANG" ]; then
+              export LIBCLANG_PATH="$(dirname "$NDK_LIBCLANG")"
+            fi
           fi
           chmod +x scripts/build-android.sh
           ./scripts/build-android.sh
